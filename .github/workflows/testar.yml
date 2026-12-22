@@ -1,0 +1,40 @@
+# Só roda quando alguém pede (aba Actions > Testar > Run workflow), para poupar minutos.
+name: Testar
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gerar o projeto do Xcode
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+
+      - name: Testar no simulador
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild test \
+            -project MonitorSistema.xcodeproj \
+            -scheme MonitorSistema \
+            -destination "id=$id" \
+            -derivedDataPath build \
+            -resultBundlePath Testes.xcresult
+
+      - name: Separar as telas
+        if: always()
+        run: xcrun xcresulttool export attachments --path Testes.xcresult --output-path telas
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: telas

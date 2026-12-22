@@ -30,11 +30,21 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
 
+      # AltStore e similares leem daqui o App Group que devem criar ao assinar.
+      # Sem isso, os ajustes do app não chegam ao widget.
+      - name: Embutir as permissões
+        run: |
+          app=build/Build/Products/Release-iphoneos/MonitorSistema.app
+          codesign --force --sign - --entitlements Widget/Widget.entitlements "$app/PlugIns/MonitorWidget.appex"
+          codesign --force --sign - --entitlements App/App.entitlements "$app"
+          for bundle in "$app" "$app/PlugIns/MonitorWidget.appex"; do
+            codesign -d --entitlements - --xml "$bundle" | grep -q group.com.example.monitorsistema
+          done
+
       - name: Montar o IPA
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/MonitorSistema.app Payload/
-          test -d Payload/MonitorSistema.app/PlugIns/MonitorWidget.appex
           zip -qry MonitorSistema.ipa Payload
 
       - uses: actions/upload-artifact@v4

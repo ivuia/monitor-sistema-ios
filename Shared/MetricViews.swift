@@ -4,29 +4,25 @@ import WidgetKit
 enum Level {
     case normal, attention, critical
 
-    var color: Color {
-        switch self {
-        case .normal: .teal
-        case .attention: .orange
-        case .critical: .red
-        }
-    }
-
-    /// Para medidas em que "mais" é pior.
-    init(_ value: Double?, attention: Double, critical: Double) {
+    /// Para medidas em que "mais" é pior. `limit` em %, o ponto em que começa a atenção.
+    /// O crítico começa a 2/3 do caminho entre o limite e 100%.
+    init(_ value: Double?, limit: Int) {
         guard let value else { self = .normal; return }
+        let attention = Double(limit) / 100
+        let critical = attention + (1 - attention) * 2 / 3
         self = value >= critical ? .critical : value >= attention ? .attention : .normal
     }
 }
 
 struct Metric: Identifiable {
-    let name: String
+    let kind: MetricKind
     let icon: String
     let fraction: Double?
     let detail: String?
-    let level: Level
+    let color: Color
 
-    var id: String { name }
+    var id: MetricKind { kind }
+    var name: String { kind.name }
 
     var value: String {
         guard let fraction else { return "—" }
@@ -35,61 +31,80 @@ struct Metric: Identifiable {
 }
 
 extension SystemStats {
-    var cpuMetric: Metric {
+    /// As medidas que a pessoa escolheu, na ordem dela.
+    func metrics(_ settings: AppSettings) -> [Metric] {
+        settings.visibleKinds.map { kind in
+            switch kind {
+            case .cpu: cpuMetric(settings)
+            case .memory: memoryMetric(settings)
+            case .battery: batteryMetric(settings)
+            case .storage: storageMetric(settings)
+            }
+        }
+    }
+
+    private func cpuMetric(_ settings: AppSettings) -> Metric {
         Metric(
-            name: "CPU",
-            icon: "cpu",
+            kind: .cpu,
+            icon: MetricKind.cpu.icon,
             fraction: cpu,
             detail: nil,
-            level: Level(cpu, attention: 0.7, critical: 0.9)
+            color: settings.color(for: Level(cpu, limit: settings.limits.cpu))
         )
     }
 
-    var memoryMetric: Metric {
-        let fraction = memoryUsed.map { Double($0) / Double(memoryTotal) }
-        // O iOS usa quase toda a memória de propósito, por isso os limites são altos.
-        return Metric(
-            name: "Memória",
-            icon: "memorychip",
-            fraction: fraction,
-            detail: memoryUsed.map {
-                "\(Self.size(Int64($0), .memory)) de \(Self.size(Int64(memoryTotal), .memory))"
-            },
-            level: Level(fraction, attention: 0.9, critical: 0.97)
-        )
-    }
-
-    var storageMetric: Metric {
-        guard let storageUsed, let storageTotal else {
-            return Metric(name: "Disco", icon: "internaldrive", fraction: nil, detail: nil, level: .normal)
+    private func memoryMetric(_ settings: AppSettings) -> Metric {
+        var fraction: Double?
+        var detail: String?
+        if let memoryUsed {
+            fraction = Double(memoryUsed) / Double(memoryTotal)
+            detail = Self.sizes(Int64(memoryUsed), Int64(memoryTotal), .memory)
         }
-        let fraction = Double(storageUsed) / Double(storageTotal)
         return Metric(
-            name: "Disco",
-            icon: "internaldrive",
+            kind: .memory,
+            icon: MetricKind.memory.icon,
             fraction: fraction,
-            detail: "\(Self.size(storageUsed, .file)) de \(Self.size(storageTotal, .file))",
-            level: Level(fraction, attention: 0.85, critical: 0.95)
+            detail: settings.showsSizes ? detail : nil,
+            color: settings.color(for: Level(fraction, limit: settings.limits.memory))
         )
     }
 
-    var batteryMetric: Metric {
+    private func storageMetric(_ settings: AppSettings) -> Metric {
+        var fraction: Double?
+        var detail: String?
+        if let storageUsed, let storageTotal {
+            fraction = Double(storageUsed) / Double(storageTotal)
+            detail = Self.sizes(storageUsed, storageTotal, .file)
+        }
+        return Metric(
+            kind: .storage,
+            icon: MetricKind.storage.icon,
+            fraction: fraction,
+            detail: settings.showsSizes ? detail : nil,
+            color: settings.color(for: Level(fraction, limit: settings.limits.storage))
+        )
+    }
+
+    private func batteryMetric(_ settings: AppSettings) -> Metric {
+        let limit = Double(settings.limits.battery) / 100
         let level: Level
-        if let battery, !isCharging, battery <= 0.2 {
-            level = battery <= 0.1 ? .critical : .attention
+        if let battery, !isCharging, battery <= limit {
+            level = battery <= limit / 2 ? .critical : .attention
         } else {
             level = .normal
         }
         return Metric(
-            name: "Bateria",
-            icon: isCharging ? "battery.100percent.bolt" : "battery.75percent",
+            kind: .battery,
+            icon: isCharging ? "battery.100percent.bolt" : MetricKind.battery.icon,
             fraction: battery,
             detail: isCharging ? "Na tomada" : nil,
-            level: level
+            color: settings.color(for: level)
         )
     }
 
-    var metrics: [Metric] { [cpuMetric, memoryMetric, batteryMetric, storageMetric] }
+    private static func sizes(_ used: Int64, _ total: Int64, _ style: ByteCountFormatStyle.Style) -> String {
+        "\(used.formatted(.byteCount(style: style))) de \(total.formatted(.byteCount(style: style)))"
+    }
 
     var thermalName: String {
         switch thermal {
@@ -116,10 +131,6 @@ extension SystemStats {
         default: "thermometer.low"
         }
     }
-
-    private static func size(_ bytes: Int64, _ style: ByteCountFormatStyle.Style) -> String {
-        bytes.formatted(.byteCount(style: style))
-    }
 }
 
 struct Bar: View {
@@ -130,7 +141,7 @@ struct Bar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
                 Capsule()
-                    .fill(metric.level.color)
+                    .fill(metric.color)
                     .frame(width: proxy.size.width * min(max(metric.fraction ?? 0, 0), 1))
                     .widgetAccentable()
             }
@@ -148,7 +159,7 @@ struct Ring: View {
             Circle().stroke(.quaternary, lineWidth: 6)
             Circle()
                 .trim(from: 0, to: min(max(metric.fraction ?? 0, 0), 1))
-                .stroke(metric.level.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .stroke(metric.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .widgetAccentable()
             Text(metric.value)
@@ -172,6 +183,7 @@ struct MetricRow: View {
                 Image(systemName: metric.icon)
                     .foregroundStyle(.secondary)
                     .frame(width: 22)
+                    .accessibilityHidden(true)
                 Text(metric.name)
                 if let detail = metric.detail {
                     Text(detail)
@@ -194,6 +206,7 @@ struct MetricRow: View {
 /// Os 4 níveis que o iOS informa, do normal ao crítico.
 struct ThermalPanel: View {
     let stats: SystemStats
+    let settings: AppSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -203,7 +216,7 @@ struct ThermalPanel: View {
             HStack(spacing: 4) {
                 ForEach(0..<4, id: \.self) { step in
                     if step <= stats.thermal.rawValue {
-                        Capsule().fill(stats.thermalLevel.color).widgetAccentable()
+                        Capsule().fill(settings.color(for: stats.thermalLevel)).widgetAccentable()
                     } else {
                         Capsule().fill(.quaternary)
                     }
