@@ -53,7 +53,8 @@ enum Accent: String, Codable, CaseIterable, Identifiable {
         case .blue: .blue
         case .green: .green
         case .indigo: .indigo
-        case .pink: .pink
+        // O `.pink` do sistema se confunde com o vermelho dos avisos.
+        case .pink: Color(red: 0.88, green: 0.44, blue: 0.84)
         case .gray: .gray
         }
     }
