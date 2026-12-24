@@ -43,9 +43,9 @@ Open the app once. Then touch and hold the Home Screen, tap Edit > Add Widget an
 
 ## Build
 
-**Without a Mac (GitHub Actions):** every push to `main` runs the "Gerar IPA" (build IPA) workflow. Download `MonitorSistema` from the run page, under *Artifacts*, and unzip it to get `MonitorSistema.ipa`.
-
-**With a Mac:** install Xcode and run `brew install xcodegen && xcodegen generate`.
+**Mac:** install Xcode and run `brew install xcodegen && xcodegen generate`.
 In `project.yml`, replace `com.example.monitorsistema` with your own identifier, including in the App Group, and use the same group in `Shared/AppSettings.swift`. Generate the project again, open `MonitorSistema.xcodeproj`, choose your team under *Signing & Capabilities* for the app and widget targets, and run it on your iPhone.
+
+**Without a Mac (GitHub Actions):** every push to `main` runs the "Gerar IPA" (build IPA) workflow. Download `MonitorSistema` from the run page, under *Artifacts*, and unzip it to get `MonitorSistema.ipa`.
 
 **Test:** the "Testar" (test) workflow goes through the app's screens in the simulator and saves screenshots. It only runs when you start it from the *Actions* tab.
